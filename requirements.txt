@@ -1,0 +1,3 @@
+# BGE-small-zh-v1.5
+sentence-transformers
+numpy

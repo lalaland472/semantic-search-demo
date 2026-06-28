@@ -1,0 +1,144 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>向量语义搜索 - 第6周 Demo</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: system-ui, sans-serif; background: #f5f5f5; padding: 20px; }
+  .container { max-width: 700px; margin: 0 auto; }
+  h1 { text-align: center; margin-bottom: 8px; color: #1a1a2e; }
+  .subtitle { text-align: center; color: #666; font-size: 14px; margin-bottom: 24px; }
+  .search-box { display: flex; gap: 8px; margin-bottom: 20px; }
+  .search-box input { flex: 1; padding: 12px 16px; font-size: 16px; border: 2px solid #ddd; border-radius: 10px; outline: none; transition: border 0.2s; }
+  .search-box input:focus { border-color: #4a6cf7; }
+  .search-box button { padding: 12px 24px; font-size: 16px; background: #4a6cf7; color: white; border: none; border-radius: 10px; cursor: pointer; }
+  .search-box button:active { background: #3651d5; }
+  .results { display: flex; flex-direction: column; gap: 12px; }
+  .result-card { background: white; border-radius: 12px; padding: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); border-left: 4px solid #ddd; transition: border 0.3s; }
+  .result-card.rank-1 { border-left-color: #4a6cf7; }
+  .result-card.rank-2 { border-left-color: #6c8aff; }
+  .result-card.rank-3 { border-left-color: #a0b4ff; }
+  .result-header { display: flex; justify-content: space-between; align-items: center; margin-bottom: 8px; }
+  .result-rank { font-weight: 700; font-size: 18px; color: #1a1a2e; }
+  .result-score { color: #4a6cf7; font-weight: 600; font-size: 14px; }
+  .result-content { color: #333; line-height: 1.6; font-size: 15px; }
+  .doc-list { margin-top: 24px; background: white; border-radius: 12px; padding: 16px; box-shadow: 0 1px 4px rgba(0,0,0,0.08); }
+  .doc-list h3 { margin-bottom: 12px; color: #1a1a2e; font-size: 15px; }
+  .doc-item { padding: 6px 0; border-bottom: 1px solid #f0f0f0; font-size: 13px; color: #555; }
+  .doc-item:last-child { border-bottom: none; }
+  .highlight { background: #fff3b0; padding: 1px 3px; border-radius: 3px; }
+  .loading { text-align: center; color: #999; padding: 40px; }
+  .note { margin-top: 20px; padding: 12px; background: #eef1ff; border-radius: 8px; font-size: 13px; color: #4a4a8a; }
+</style>
+</head>
+<body>
+<div class="container">
+  <h1>🔍 向量语义搜索</h1>
+  <p class="subtitle">基于 BGE-small-zh Embedding · 纯浏览器运行</p>
+  
+  <div class="search-box">
+    <input type="text" id="query" placeholder="输入你的问题，比如：什么是深度学习？" autofocus>
+    <button onclick="doSearch()">搜索</button>
+  </div>
+  
+  <div class="results" id="results">
+    <div class="loading">👆 输入问题，体验语义搜索的魔力</div>
+  </div>
+
+  <div class="doc-list">
+    <h3>📚 文档库（15篇）</h3>
+    <div id="docList"></div>
+  </div>
+
+  <div class="note">
+    💡 <b>观察要点：</b>
+    <br>• 搜索「深度神经网络怎么训练」→ 能找到「深度学习」，虽然文档里没有"怎么训练"
+    <br>• 搜索「数学分支」→ 能找到「微积分」，虽然文档里没有"分支"这个词
+    <br>• 这不是关键词匹配（Ctrl+F），是<b>语义理解</b>
+  </div>
+</div>
+
+<script type="module">
+import { pipeline } from 'https://cdn.jsdelivr.net/npm/@huggingface/transformers@3.4.0/dist/transformers.min.js';
+
+const documents = [
+  "人工智能是计算机科学的一个分支，它企图了解智能的实质，并生产出一种新的能以人类智能相似的方式做出反应的智能机器。",
+  "深度学习是机器学习的一个子集，它使用多层神经网络从大量数据中学习。",
+  "自然语言处理是人工智能和语言学领域的分支学科，研究计算机与人类自然语言的交互。",
+  "Transformer 是一种基于自注意力机制的神经网络架构，由 Google 在 2017 年提出。",
+  "BERT 是由 Google 提出的预训练语言表示模型，全称是 Bidirectional Encoder Representations from Transformers。",
+  "GPT 是由 OpenAI 开发的生成式预训练变换模型，能够生成类似人类书写的文本。",
+  "向量数据库是一种专门用于存储和检索高维向量的数据库系统，常用于语义搜索和推荐系统。",
+  "Embedding 是将离散对象（如词语、句子）映射到连续向量空间的技术。",
+  "LoRA 是一种低秩适应方法，用于高效微调大型语言模型，通过注入可训练的低秩矩阵来实现。",
+  "RAG 是检索增强生成，它结合了信息检索和文本生成，先检索相关文档再基于文档生成回答。",
+  "Python 是一种广泛使用的高级编程语言，由 Guido van Rossum 于 1991 年首次发布。",
+  "Linux 是一个基于 Unix 的开源操作系统内核，由 Linus Torvalds 于 1991 年创建。",
+  "云计算是通过互联网提供计算资源和服务的方式，包括服务器、存储、数据库、网络等。",
+  "微积分是数学的一个分支，研究变化率和累积量，由牛顿和莱布尼茨在 17 世纪独立发展。",
+  "量子计算利用量子力学原理进行信息处理，使用量子比特而非经典比特。"
+];
+
+const docsDiv = document.getElementById('docList');
+documents.forEach((doc, i) => {
+  docsDiv.innerHTML += `<div class="doc-item">[${i}] ${doc.slice(0, 80)}...</div>`;
+});
+
+let extractor = null;
+let docEmbeddings = null;
+
+async function initModel() {
+  if (extractor) return;
+  document.getElementById('results').innerHTML = '<div class="loading">⏳ 正在加载 Embedding 模型（首次约30秒，之后缓存）...</div>';
+  extractor = await pipeline('feature-extraction', 'Xenova/bge-small-zh-v1.5');
+  const output = await extractor(documents, { pooling: 'cls', normalize: true });
+  docEmbeddings = output.tolist();
+  document.getElementById('results').innerHTML = '<div class="loading">✅ 模型就绪！👆 输入问题开始搜索</div>';
+}
+
+function cosineSim(a, b) {
+  let dot = 0, na = 0, nb = 0;
+  for (let i = 0; i < a.length; i++) { dot += a[i]*b[i]; na += a[i]*a[i]; nb += b[i]*b[i]; }
+  return dot / (Math.sqrt(na) * Math.sqrt(nb));
+}
+
+async function doSearch() {
+  const query = document.getElementById('query').value.trim();
+  if (!query) return;
+  
+  await initModel();
+  document.getElementById('results').innerHTML = '<div class="loading">🔄 搜索中...</div>';
+  
+  const qOutput = await extractor([query], { pooling: 'cls', normalize: true });
+  const qVec = qOutput.tolist()[0];
+  
+  const scored = documents.map((doc, i) => ({ idx: i, doc, score: cosineSim(docEmbeddings[i], qVec) }));
+  scored.sort((a, b) => b.score - a.score);
+  const top3 = scored.slice(0, 3);
+  
+  let html = '';
+  top3.forEach((r, rank) => {
+    html += `
+      <div class="result-card rank-${rank+1}">
+        <div class="result-header">
+          <span class="result-rank">#${rank+1}</span>
+          <span class="result-score">相似度: ${r.score.toFixed(4)}</span>
+        </div>
+        <div class="result-content">${r.doc}</div>
+      </div>`;
+  });
+  document.getElementById('results').innerHTML = html;
+}
+
+// 回车也能搜索
+document.getElementById('query').addEventListener('keydown', (e) => {
+  if (e.key === 'Enter') doSearch();
+});
+
+// 后台预热模型
+initModel();
+</script>
+</body>
+</html>
